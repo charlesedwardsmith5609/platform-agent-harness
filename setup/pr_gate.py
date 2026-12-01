@@ -2,10 +2,13 @@
 """Lightweight PR gate for coordination hygiene.
 
 Fails when:
-- PR body lacks Closes #<n>
+- PR body lacks Closes #<n> (or Tracking: none)
 - PR body lacks a Blast radius section
 - Diff touches shared-foundation paths without 'foundation/' branch or
   'lane:foundation' mentioned in body/title (coordinator signal)
+
+The two body rules are skipped for Dependabot PRs (see is_dependabot_pr); the
+foundation-path rule still applies to them.
 
 Designed for GitHub Actions; also runnable locally against an event JSON or
 with --body-file / --diff-files for tests.
@@ -32,6 +35,32 @@ FOUNDATION_PREFIXES = (
 )
 
 
+DEPENDABOT_LOGIN = "dependabot[bot]"
+DEPENDABOT_BRANCH_PREFIX = "dependabot/"
+
+
+def is_dependabot_pr(pr: dict) -> bool:
+    """True only for a PR authored by the Dependabot app.
+
+    The author (`pull_request.user`) is set by GitHub and a human cannot choose
+    it, unlike the branch name or the PR body. The `dependabot/` head ref and the
+    same-repository head are extra conditions that must all hold; the ref alone
+    is never enough, so a human branch named `dependabot/x` is still gated.
+    """
+    user = pr.get("user") or {}
+    head = pr.get("head") or {}
+    base = pr.get("base") or {}
+    head_repo = (head.get("repo") or {}).get("full_name")
+    base_repo = (base.get("repo") or {}).get("full_name")
+    return (
+        user.get("login") == DEPENDABOT_LOGIN
+        and user.get("type") == "Bot"
+        and str(head.get("ref") or "").startswith(DEPENDABOT_BRANCH_PREFIX)
+        and bool(head_repo)
+        and head_repo == base_repo
+    )
+
+
 def load_event(path: Path | None) -> dict:
     if path is None:
         env = os.environ.get("GITHUB_EVENT_PATH")
@@ -49,14 +78,17 @@ def collect_findings(
     title: str,
     branch: str,
     changed_files: list[str],
+    skip_body_rules: bool = False,
 ) -> list[str]:
     findings: list[str] = []
-    if not (CLOSES_RE.search(body or "") or TRACKING_NONE_RE.search(body or "")):
+    if skip_body_rules:
+        pass
+    elif not (CLOSES_RE.search(body or "") or TRACKING_NONE_RE.search(body or "")):
         findings.append(
             "PR body must include `Closes #<issue>` (or Fixes/Resolves) "
             "or an explicit `Tracking: none` line for meta/harness work"
         )
-    if not BLAST_RE.search(body or ""):
+    if not skip_body_rules and not BLAST_RE.search(body or ""):
         findings.append("PR body must include a `## Blast radius` section")
     foundation_hits = [
         path
@@ -110,7 +142,11 @@ def main(argv: list[str] | None = None) -> int:
         # Local/Actions without explicit list: try git if available via subprocess-free env.
         # Actions should pass --diff-files from `git diff --name-only`.
     findings = collect_findings(
-        body=body, title=title, branch=branch, changed_files=changed
+        body=body,
+        title=title,
+        branch=branch,
+        changed_files=changed,
+        skip_body_rules=is_dependabot_pr(pr),
     )
     result = {"ok": not findings, "findings": findings}
     json.dump(result, sys.stdout, indent=2)

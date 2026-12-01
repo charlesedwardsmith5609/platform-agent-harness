@@ -1,5 +1,13 @@
 # Decisions
 
+## 2026-12-01: PR gate exempts Dependabot PRs from body rules, keyed on the PR author
+
+Context: Dependabot PR bodies are generated and cannot carry `Closes #n`/`Tracking: none` or `## Blast radius`, so #21 and #22 failed `coordination-hygiene`.
+
+Choice: `setup/pr_gate.py` skips only those two body rules when `pull_request.user.login` is `dependabot[bot]`, the user type is `Bot`, the head ref starts with `dependabot/` and the head repo is the base repo. The foundation-path rule is unchanged.
+
+Why: a human controls branch names and PR bodies but not the PR author field, so a human branch named `dependabot/...` is still gated. The author, not the event actor, is used so a human re-running the check does not flip the result. Trade-off: a human who pushes commits onto a Dependabot branch keeps the exemption; CODEOWNERS and review still cover that.
+
 ## 2026-11-13: Catch-up branch includes the unmerged worker policy
 
 Context: `improve/tldr-2026-11-05` (`87eb4f9`) is one commit ahead of `main` and not behind it. That commit documents the worker tool and network policy and Claude deny defaults.

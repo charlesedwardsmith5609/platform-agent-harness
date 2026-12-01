@@ -2,6 +2,10 @@
 
 Format follows Keep a Changelog. Dates are UTC.
 
+## [Unreleased] - 2026-12-01
+
+- PR gate: PRs authored by `dependabot[bot]` are exempt from the `Closes #`/`Tracking: none` and `## Blast radius` body rules (Dependabot PRs #21 and #22 failed `coordination-hygiene`). Exemption keys on the PR author set by GitHub, not the branch name; the foundation-path rule still applies. Tests added.
+
 ## [Unreleased] - 2026-11-20
 
 - Added `.github/CODEOWNERS` (setup/, .github/, the five foundation paths); branch protection is still the owner's step, noted in the trial-install guide.
