@@ -20,7 +20,7 @@ from platform_harness.issue_ops import (
 from platform_harness.pr_draft import build_pr_draft
 from platform_harness.sweep import find_stale_claims
 from platform_harness.velocity import first_claim_timestamp, velocity_report
-from pr_gate import collect_findings
+from pr_gate import collect_findings, is_dependabot_pr
 
 # Reuse claim fake from the primary suite.
 from test_repo_issue import FakeGitHub
@@ -260,6 +260,69 @@ class PrGateTests(unittest.TestCase):
             changed_files=["setup/project-taxonomy.json"],
         )
         self.assertEqual(findings, [])
+
+
+def _pr(login="dependabot[bot]", utype="Bot", ref="dependabot/pip/x-1", head_repo="o/r"):
+    return {
+        "user": {"login": login, "type": utype},
+        "head": {"ref": ref, "repo": {"full_name": head_repo}},
+        "base": {"repo": {"full_name": "o/r"}},
+    }
+
+
+class PrGateDependabotTests(unittest.TestCase):
+    def _findings(self, pr, body="bump x", files=("requirements.txt",)):
+        return collect_findings(
+            body=body,
+            title="Bump x",
+            branch=pr["head"]["ref"],
+            changed_files=list(files),
+            skip_body_rules=is_dependabot_pr(pr),
+        )
+
+    def test_human_pr_still_fails(self):
+        pr = _pr(login="alice", utype="User", ref="fix/x")
+        self.assertFalse(is_dependabot_pr(pr))
+        self.assertEqual(len(self._findings(pr)), 2)
+
+    def test_dependabot_pr_passes_without_body_sections(self):
+        pr = _pr()
+        self.assertTrue(is_dependabot_pr(pr))
+        self.assertEqual(self._findings(pr), [])
+
+    def test_spoofed_branch_name_by_human_fails(self):
+        pr = _pr(login="alice", utype="User", ref="dependabot/pip/x-1")
+        self.assertFalse(is_dependabot_pr(pr))
+        self.assertEqual(len(self._findings(pr)), 2)
+
+    def test_spoofed_login_text_or_fork_fails(self):
+        self.assertFalse(is_dependabot_pr(_pr(login="dependabot-bot")))
+        self.assertFalse(is_dependabot_pr(_pr(utype="User")))
+        self.assertFalse(is_dependabot_pr(_pr(ref="fix/x")))
+        self.assertFalse(is_dependabot_pr(_pr(head_repo="fork/r")))
+        self.assertFalse(is_dependabot_pr({}))
+
+    def test_dependabot_still_gated_on_foundation_paths(self):
+        pr = _pr()
+        findings = self._findings(pr, files=("setup/project-taxonomy.json",))
+        self.assertEqual(len(findings), 1)
+        self.assertIn("foundation-path", findings[0])
+
+    def test_main_reads_author_from_event(self):
+        import io
+        import json as _json
+        import os
+        import tempfile
+        from contextlib import redirect_stdout
+
+        from pr_gate import main
+
+        for pr, expected in ((_pr(), 0), (_pr(login="alice", utype="User"), 1)):
+            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+                _json.dump({"pull_request": {**pr, "body": "bump", "title": "Bump"}}, fh)
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["--event", fh.name]), expected)
+            os.unlink(fh.name)
 
 
 if __name__ == "__main__":

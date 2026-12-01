@@ -81,7 +81,7 @@ setup/
   apply_permissions.ps1            # PowerShell launcher for apply_permissions.py
   create-labels.sh                 # Bash launcher for create_labels.py
   create-labels.ps1                # PowerShell launcher for create_labels.py
-  pr_gate.py                       # PR hygiene gate (Closes #, blast radius, foundation paths)
+  pr_gate.py                       # PR hygiene gate (Closes #, blast radius, foundation paths; Dependabot exempt from body rules)
 pyproject.toml                     # Installable package + repo-issue console script
 docs/
   STATUS.md                        # Current state, active work, milestone progress
@@ -110,7 +110,8 @@ tests/
 CI (`harness-ci.yml`) runs the same four checks directly.
 
 **Velocity features:** per-lane `wip_limit`, `repo_issue.py velocity|pr-draft|sweep-stale|scaffold`,
-`doctor --target` adoption scores, and PR gate checks for `Closes #` / blast radius / foundation paths.
+`doctor --target` adoption scores, and PR gate checks for `Closes #` / blast radius / foundation paths
+(Dependabot-authored PRs are exempt from the `Closes #` and blast-radius body rules only).
 
 ---
 
